@@ -1,0 +1,697 @@
+<!DOCTYPE html>
+<html lang="fr" class="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>CRM Simple — Pilotage d'émissions</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+tailwind.config = { darkMode: 'class', theme: { extend: { fontFamily: { sans: ['Inter','sans-serif'], mono: ['JetBrains Mono','monospace'] }, colors: { pinch: { 950:'#07080E',900:'#0E101B',850:'#131626',800:'#1A1E33',700:'#252B47' } } } } }
+</script>
+<style>
+::-webkit-scrollbar{width:7px;height:7px}
+::-webkit-scrollbar-track{background:#0E101B}
+::-webkit-scrollbar-thumb{background:#252B47;border-radius:9999px}
+.sheet-cell{background:transparent;border:1px solid transparent;transition:all .14s ease}
+.sheet-cell:hover{background:rgba(56,189,248,.04);border-color:rgba(139,92,246,.25)}
+.sheet-cell:focus{outline:none;background:#1A1E33;border-color:#38BDF8;box-shadow:0 0 0 2px rgba(56,189,248,.2)}
+.budget-input{background:#07080E;border:1px solid #252B47;border-radius:0.375rem;padding:0.25rem 0.5rem;width:100%;color:#fff;font-family:'JetBrains Mono',monospace;font-size:0.75rem;text-align:right;}
+.budget-input:focus{outline:none;border-color:#38BDF8;}
+@media (max-width: 1024px) { .responsive-table { display: block; overflow-x: auto; white-space: nowrap; } }
+</style>
+</head>
+<body class="bg-pinch-950 text-slate-100 font-sans antialiased min-h-screen flex flex-col">
+
+<div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+<header class="bg-pinch-900/95 backdrop-blur-md border-b border-indigo-950/80 sticky top-0 z-30 shadow-lg">
+<div class="max-w-[1650px] mx-auto px-4 py-3 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3">
+<div class="flex items-center gap-3">
+<div class="px-3 py-2 rounded-2xl bg-gradient-to-br from-purple-600 to-sky-400 shadow-lg">
+<span class="text-white font-extrabold text-xs tracking-widest">CRM</span>
+</div>
+<div>
+<span class="px-2 py-0.5 rounded-md bg-purple-600/30 border border-purple-500/40 text-[11px] font-extrabold tracking-widest text-purple-300 uppercase">CRM SIMPLE</span>
+<h1 class="text-sm font-bold text-white mt-1">CRM Éditorial RDJ <span class="text-sky-400">(Flexible)</span></h1>
+<div class="flex items-center gap-2 mt-1 flex-wrap">
+<span class="inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-400">
+<span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+<span>Mode local</span>
+</span>
+<span class="text-slate-700">•</span>
+<span id="save-indicator" class="text-[11px] font-mono text-slate-400">Prêt • Enregistré ✓</span>
+</div>
+</div>
+</div>
+<div class="flex flex-wrap items-center gap-2">
+<button id="load-json-btn" class="px-3 py-2 rounded-xl bg-pinch-850 hover:bg-pinch-800 border border-slate-800 text-slate-300 text-xs font-semibold">Charger JSON</button>
+<button id="save-json-btn" class="px-3 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 text-xs font-bold">Sauvegarder JSON</button>
+<button id="open-audit-btn" class="px-3 py-2 rounded-xl bg-pinch-850 hover:bg-pinch-800 border border-slate-800 text-slate-300 text-xs font-semibold">Historique</button>
+<button id="generate-pdf-btn" class="px-4 py-2 rounded-xl bg-gradient-to-r from-rose-600 to-pink-500 hover:opacity-90 text-white text-xs font-bold shadow-lg">Générer PDF programme</button>
+</div>
+</div>
+</header>
+
+<main class="flex-1 max-w-[1650px] w-full mx-auto px-4 py-5 space-y-5">
+<!-- SAISON -->
+<section class="bg-pinch-900 border border-slate-800 rounded-2xl p-4 shadow-xl">
+<div class="flex flex-col xl:flex-row xl:items-end justify-between gap-4">
+<!-- Grille corrigée : 1 col mobile, 2 col tablette, 3 col PC -->
+<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 flex-1 w-full">
+<div class="bg-pinch-850 border border-slate-800 rounded-xl p-2.5 min-w-0">
+<label class="block text-[10px] font-bold uppercase text-purple-400 mb-1">Cycle</label>
+<select id="cycle-selector" class="w-full bg-pinch-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-bold text-white"></select>
+</div>
+<div class="bg-pinch-850 border border-slate-800 rounded-xl p-2.5 min-w-0">
+<label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Saison</label>
+<input type="text" id="ctrl-season-name" value="Saison 1" class="w-full bg-pinch-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-bold text-white" />
+</div>
+<div class="bg-pinch-850 border border-slate-800 rounded-xl p-2.5 min-w-0">
+<label class="block text-[10px] font-bold uppercase text-sky-400 mb-1">Jour de diffusion</label>
+<select id="ctrl-day-of-week" class="w-full bg-pinch-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-bold text-white">
+<option value="1">Lundi</option><option value="2">Mardi</option><option value="3">Mercredi</option>
+<option value="4">Jeudi</option><option value="5" selected>Vendredi</option><option value="6">Samedi</option>
+<option value="0">Dimanche</option>
+</select>
+</div>
+<div class="bg-pinch-850 border border-slate-800 rounded-xl p-2.5 min-w-0">
+<label class="block text-[10px] font-bold uppercase text-sky-400 mb-1">Date Émission 1</label>
+<input type="date" id="ctrl-start-date" value="2026-11-27" class="w-full bg-pinch-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono text-sky-300" />
+</div>
+<div class="bg-pinch-850 border border-slate-800 rounded-xl p-2.5 min-w-0">
+<label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Créneau</label>
+<div class="flex items-center gap-1.5 w-full">
+<input type="time" id="ctrl-start-time" value="17:30" class="w-full bg-pinch-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs font-mono text-purple-300" />
+<span class="text-slate-500">→</span>
+<input type="time" id="ctrl-end-time" value="19:00" class="w-full bg-pinch-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs font-mono text-purple-300" />
+</div>
+</div>
+<div class="bg-gradient-to-br from-pinch-850 to-indigo-950/40 border border-indigo-500/25 rounded-xl p-2.5 flex flex-col justify-between min-h-[60px] min-w-0">
+<div class="flex items-center justify-between">
+<span class="text-[10px] font-bold uppercase text-indigo-300">Progression</span>
+<span id="top-kpi-pct" class="text-xs font-mono font-bold text-white">0%</span>
+</div>
+<div class="w-full h-2 bg-pinch-950 rounded-full overflow-hidden my-1.5">
+<div id="top-kpi-bar" class="h-full bg-gradient-to-r from-purple-500 to-sky-400 transition-all" style="width:0%"></div>
+</div>
+<div class="flex justify-between text-[11px] text-slate-400">
+<span id="top-kpi-artists">0/12 artistes</span>
+<span id="top-kpi-sponsors">0/12 sponsors</span>
+</div>
+</div>
+</div>
+<div class="flex flex-wrap gap-2 shrink-0">
+<button id="apply-schedule-btn" class="px-3 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 text-xs font-semibold">Mettre à jour Dates</button>
+<button id="new-cycle-btn" class="px-3 py-2 rounded-xl bg-purple-600/20 hover:bg-purple-600/30 text-purple-300 border border-purple-500/35 text-xs font-semibold">Nouveau Cycle</button>
+<button id="reset-template-btn" class="px-3 py-2 rounded-xl bg-pinch-850 hover:bg-rose-950/40 text-slate-300 hover:text-rose-300 border border-slate-800 text-xs font-semibold">Réinitialiser</button>
+</div>
+</div>
+</section>
+
+<!-- TABS & FILTRES -->
+<section class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+<div class="inline-flex p-1 bg-pinch-900 border border-slate-800 rounded-xl self-start overflow-x-auto max-w-full">
+<button data-tab="sheets" class="nav-tab px-3.5 py-2 rounded-lg text-xs font-bold bg-gradient-to-r from-purple-600 to-sky-500 text-white shadow-md whitespace-nowrap">Grille Sheets</button>
+<button data-tab="kanban" class="nav-tab px-3.5 py-2 rounded-lg text-xs font-semibold text-slate-400 hover:text-white whitespace-nowrap">Kanban</button>
+<button data-tab="stats" class="nav-tab px-3.5 py-2 rounded-lg text-xs font-semibold text-slate-400 hover:text-white whitespace-nowrap">Synthèse</button>
+<button data-tab="budget" class="nav-tab px-3.5 py-2 rounded-lg text-xs font-semibold text-slate-400 hover:text-white whitespace-nowrap">Budget & Compta</button>
+</div>
+<div class="flex flex-wrap items-center gap-2">
+<input type="text" id="filter-search" placeholder="Filtrer..." class="w-full sm:w-56 bg-pinch-900 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500" />
+<select id="filter-status" class="bg-pinch-900 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200">
+<option value="ALL">Tous statuts</option>
+<option value="À programmer">À programmer</option>
+<option value="Contact artiste envoyé">Contact artiste envoyé</option>
+<option value="Confirmé">Confirmé</option>
+<option value="Enregistré / Prêt">Enregistré / Prêt</option>
+<option value="Diffusé">Diffusé</option>
+</select>
+<select id="filter-genre" class="bg-pinch-900 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 max-w-[180px]"><option value="ALL">Tous styles</option></select>
+<button id="quick-export-btn" class="px-3.5 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-xs font-bold">Export CSV</button>
+</div>
+</section>
+
+<!-- SHEETS -->
+<section id="panel-sheets" class="bg-pinch-900 border border-slate-800 rounded-2xl shadow-2xl overflow-hidden responsive-table">
+<div class="overflow-x-auto">
+<table class="w-full text-left border-collapse min-w-[1450px]">
+<thead>
+<tr class="bg-pinch-950 border-b border-slate-800 text-[11px] font-bold uppercase text-slate-400">
+<th class="py-3 px-3 w-24">Code ID</th>
+<th class="py-3 px-3 w-40">Date & Jour</th>
+<th class="py-3 px-3 w-40">Créneau</th>
+<th class="py-3 px-3 w-48">Style</th>
+<th class="py-3 px-3 w-52">Artiste Principal</th>
+<th class="py-3 px-3 w-44">DJ Set</th>
+<th class="py-3 px-3 w-44">Sponsor</th>
+<th class="py-3 px-3 w-48">Statut</th>
+<th class="py-3 px-3 w-44">Lien</th>
+<th class="py-3 px-3 w-56">Notes</th>
+<th class="py-3 px-3 w-24 text-center">Actions</th>
+</tr>
+</thead>
+<tbody id="sheets-tbody" class="divide-y divide-slate-800 text-xs"></tbody>
+</table>
+</div>
+<div class="p-3 border-t border-slate-800 bg-pinch-950/50">
+<button id="add-episode-btn" class="w-full py-2 rounded-lg border border-dashed border-slate-700 text-slate-400 hover:text-white hover:border-sky-500 hover:bg-sky-500/5 transition text-xs font-semibold">+ Ajouter une émission (Max 13)</button>
+</div>
+<div id="sheets-empty" class="hidden py-12 text-center text-slate-400 text-xs">Aucune émission trouvée.</div>
+</section>
+
+<section id="panel-kanban" class="hidden"><div id="kanban-grid" class="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-5 gap-4"></div></section>
+
+<section id="panel-stats" class="hidden space-y-5">
+<div id="stats-kpi-cards" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"></div>
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+<div class="lg:col-span-2 bg-pinch-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+<h3 class="text-sm font-bold text-white">Répartition par Genre</h3>
+<div id="stats-genre-bars" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
+</div>
+<div class="bg-pinch-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+<h3 class="text-sm font-bold text-white">Gestion des Listes</h3>
+<div>
+<label class="block text-[11px] font-bold text-sky-400 mb-1">Genres</label>
+<div class="flex gap-1.5">
+<input type="text" id="new-genre-field" placeholder="Nouveau..." class="flex-1 bg-pinch-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white" />
+<button id="add-genre-btn" class="px-3 py-1.5 rounded-xl bg-sky-500 text-pinch-950 font-bold text-xs">Ajouter</button>
+</div>
+<div id="manage-genres-tags" class="flex flex-wrap gap-1.5 mt-2 max-h-40 overflow-y-auto"></div>
+</div>
+<div class="pt-3 border-t border-slate-800">
+<label class="block text-[11px] font-bold text-purple-400 mb-1">Sponsors</label>
+<div class="flex gap-1.5">
+<input type="text" id="new-sponsor-field" placeholder="Nouveau..." class="flex-1 bg-pinch-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white" />
+<button id="add-sponsor-btn" class="px-3 py-1.5 rounded-xl bg-purple-500 text-white font-bold text-xs">Ajouter</button>
+</div>
+<div id="manage-sponsors-tags" class="flex flex-wrap gap-1.5 mt-2 max-h-36 overflow-y-auto"></div>
+</div>
+<div class="pt-3 border-t border-slate-800 space-y-2">
+<label class="block text-[11px] font-bold text-emerald-400">Sauvegardes locales</label>
+<button id="save-json-btn-2" class="w-full px-3 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 text-xs font-bold">Sauvegarder ma base en JSON</button>
+<button id="load-json-btn-2" class="w-full px-3 py-2 rounded-xl bg-pinch-850 hover:bg-pinch-800 text-slate-300 border border-slate-700 text-xs font-bold">Charger depuis un fichier JSON</button>
+</div>
+</div>
+</div>
+</section>
+
+<!-- BUDGET -->
+<section id="panel-budget" class="hidden space-y-5">
+<div class="bg-pinch-900 border border-purple-500/30 rounded-2xl p-4 flex flex-col sm:flex-row items-center justify-between gap-4 shadow-lg">
+<div>
+<h3 class="text-sm font-bold text-white">Liaison avec l'ERP EventMinds</h3>
+<p class="text-[11px] text-slate-400 mt-1">Récupère les coûts de l'événement en cours pour les injecter dans le budget.</p>
+</div>
+<button id="import-erp-budget-btn" class="px-4 py-2 rounded-xl bg-gradient-to-r from-purple-600 to-sky-500 hover:opacity-90 text-white text-xs font-bold shadow-lg whitespace-nowrap">Importer les coûts de l'ERP</button>
+</div>
+
+<div class="bg-pinch-900 border border-slate-800 rounded-2xl p-5">
+<h3 class="text-sm font-bold text-white mb-4">Paramètres du Trimestre</h3>
+<div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+<div><label class="block text-[10px] text-slate-400 font-bold uppercase mb-1">Nb Émissions</label><input type="number" id="bud-nb-emissions" class="budget-input" value="12" onchange="calculateBudget()"></div>
+<div><label class="block text-[10px] text-slate-400 font-bold uppercase mb-1">Nb Événements</label><input type="number" id="bud-nb-events" class="budget-input" value="1" onchange="calculateBudget()"></div>
+<div><label class="block text-[10px] text-slate-400 font-bold uppercase mb-1">Imprévus (%)</label><input type="number" id="bud-imprevus" class="budget-input" value="10" onchange="calculateBudget()"></div>
+<div><label class="block text-[10px] text-slate-400 font-bold uppercase mb-1">Commission RDJ (%)</label><input type="number" id="bud-commission" class="budget-input" value="25" onchange="calculateBudget()"></div>
+</div>
+</div>
+
+<div class="bg-pinch-900 border border-slate-800 rounded-2xl p-5 overflow-x-auto">
+<h3 class="text-sm font-bold text-white mb-4">1. Détail des Coûts (MGA)</h3>
+<table class="w-full text-left text-xs min-w-[800px]">
+<thead>
+<tr class="border-b border-slate-700 text-slate-400 font-bold uppercase tracking-wider">
+<th class="py-2 px-2">Poste Budgétaire</th>
+<th class="py-2 px-2 text-right w-28">Coût Fixe</th>
+<th class="py-2 px-2 text-right w-28">Coût Unit. Hebdo</th>
+<th class="py-2 px-2 text-right w-28">Coût Unit. Évén.</th>
+<th class="py-2 px-2 text-right w-28 text-sky-300">Total Trim.</th>
+</tr>
+</thead>
+<tbody id="budget-costs-tbody" class="divide-y divide-slate-800"></tbody>
+<tfoot class="border-t-2 border-slate-600 font-bold">
+<tr><td class="py-2 px-2 text-slate-300">SOUS-TOTAL COÛTS DIRECTS</td><td class="py-2 px-2 text-right font-mono" id="bud-sub-fixe">0</td><td class="py-2 px-2 text-right font-mono" id="bud-sub-unit-hebdo">0</td><td class="py-2 px-2 text-right font-mono" id="bud-sub-unit-event">0</td><td class="py-2 px-2 text-right font-mono text-sky-300" id="bud-sub-total">0</td></tr>
+<tr><td class="py-2 px-2 text-amber-400">Provision pour imprévus</td><td colspan="3" class="py-2 px-2 text-right text-slate-500">—</td><td class="py-2 px-2 text-right font-mono text-amber-400" id="bud-provision">0</td></tr>
+<tr class="bg-pinch-950"><td class="py-3 px-2 text-white text-sm">TOTAL GÉNÉRAL COÛTS</td><td colspan="3" class="py-3 px-2 text-right text-slate-500">—</td><td class="py-3 px-2 text-right font-mono text-rose-400 text-sm" id="bud-grand-total">0</td></tr>
+</tfoot>
+</table>
+</div>
+
+<div class="bg-pinch-900 border border-slate-800 rounded-2xl p-5">
+<h3 class="text-sm font-bold text-white mb-4">2. Seuil de Rentabilité & Simulateur de Revenus</h3>
+<div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+<div class="bg-pinch-950 p-4 rounded-xl border border-slate-800"><div class="text-[10px] text-slate-400 font-bold uppercase mb-1">Point Mort</div><div class="text-lg font-mono font-bold text-amber-400" id="bud-point-mort">0 Ar</div></div>
+<div class="bg-pinch-950 p-4 rounded-xl border border-slate-800"><div class="text-[10px] text-slate-400 font-bold uppercase mb-1">Coût revient</div><div class="text-lg font-mono font-bold text-slate-300" id="bud-cout-revient">0 Ar</div></div>
+<div class="bg-pinch-950 p-4 rounded-xl border border-slate-800"><div class="text-[10px] text-slate-400 font-bold uppercase mb-1">Part RDJ</div><div class="text-lg font-mono font-bold text-purple-400" id="bud-part-rdj">0 Ar</div></div>
+</div>
+<div class="overflow-x-auto">
+<table class="w-full text-left text-xs min-w-[700px]">
+<thead>
+<tr class="border-b border-slate-700 text-slate-400 font-bold uppercase tracking-wider">
+<th class="py-2 px-2">Formule</th><th class="py-2 px-2 text-right w-24">Ratio</th><th class="py-2 px-2 text-right w-32">Conseillé</th><th class="py-2 px-2 text-right w-32">Votre Tarif</th><th class="py-2 px-2 text-center w-20">Nb</th><th class="py-2 px-2 text-right w-32 text-emerald-300">Recette</th>
+</tr>
+</thead>
+<tbody class="divide-y divide-slate-800">
+<tr><td class="py-2 px-2">Pack 1 : Naming</td><td class="py-2 px-2 text-right font-mono">1</td><td class="py-2 px-2 text-right font-mono text-slate-500" id="bud-conseil-1">0</td><td class="py-2 px-2"><input type="number" id="bud-vente-1" class="budget-input" value="0" onchange="calculateBudget()"></td><td class="py-2 px-2"><input type="number" id="bud-nb-1" class="budget-input text-center" value="1" min="0" onchange="calculateBudget()"></td><td class="py-2 px-2 text-right font-mono text-emerald-300" id="bud-recette-1">0</td></tr>
+<tr><td class="py-2 px-2">Pack 2 : Sponsor</td><td class="py-2 px-2 text-right font-mono">0.45</td><td class="py-2 px-2 text-right font-mono text-slate-500" id="bud-conseil-2">0</td><td class="py-2 px-2"><input type="number" id="bud-vente-2" class="budget-input" value="0" onchange="calculateBudget()"></td><td class="py-2 px-2"><input type="number" id="bud-nb-2" class="budget-input text-center" value="0" min="0" onchange="calculateBudget()"></td><td class="py-2 px-2 text-right font-mono text-emerald-300" id="bud-recette-2">0</td></tr>
+<tr><td class="py-2 px-2">Pack 3 : Terrain</td><td class="py-2 px-2 text-right font-mono">0.2</td><td class="py-2 px-2 text-right font-mono text-slate-500" id="bud-conseil-3">0</td><td class="py-2 px-2"><input type="number" id="bud-vente-3" class="budget-input" value="0" onchange="calculateBudget()"></td><td class="py-2 px-2"><input type="number" id="bud-nb-3" class="budget-input text-center" value="0" min="0" onchange="calculateBudget()"></td><td class="py-2 px-2 text-right font-mono text-emerald-300" id="bud-recette-3">0</td></tr>
+<tr><td class="py-2 px-2">Recettes annexes</td><td class="py-2 px-2 text-right font-mono">-</td><td class="py-2 px-2 text-right font-mono text-slate-500">-</td><td class="py-2 px-2"><input type="number" id="bud-vente-4" class="budget-input" value="0" onchange="calculateBudget()"></td><td class="py-2 px-2"><input type="number" id="bud-nb-4" class="budget-input text-center" value="0" min="0" onchange="calculateBudget()"></td><td class="py-2 px-2 text-right font-mono text-emerald-300" id="bud-recette-4">0</td></tr>
+</tbody>
+<tfoot class="border-t-2 border-slate-600 font-bold">
+<tr><td colspan="5" class="py-2 px-2 text-right text-slate-300">TOTAL CA BRUT</td><td class="py-2 px-2 text-right font-mono text-emerald-400" id="bud-ca-brut">0</td></tr>
+<tr><td colspan="5" class="py-2 px-2 text-right text-slate-300">Part RDJ</td><td class="py-2 px-2 text-right font-mono text-purple-400" id="bud-ca-rdj">0</td></tr>
+<tr><td colspan="5" class="py-2 px-2 text-right text-slate-300">Revenu Net</td><td class="py-2 px-2 text-right font-mono text-sky-400" id="bud-revenu-net">0</td></tr>
+<tr class="bg-pinch-950"><td colspan="5" class="py-3 px-2 text-right text-white text-sm">RÉSULTAT NET</td><td class="py-3 px-2 text-right font-mono text-sm" id="bud-resultat-net">0</td></tr>
+</tfoot>
+</table>
+</div>
+</div>
+</section>
+</main>
+
+<input type="file" id="json-file-input" accept=".json,application/json" class="hidden" />
+
+<!-- DRAWER CRM -->
+<div id="drawer-backdrop" class="fixed inset-0 bg-black/65 z-40 hidden"></div>
+<aside id="crm-drawer" class="fixed top-0 right-0 h-full w-full max-w-lg bg-pinch-900 border-l border-slate-800 z-50 transform translate-x-full transition-transform flex flex-col shadow-2xl">
+<div class="p-5 border-b border-slate-800 bg-pinch-950 flex items-center justify-between">
+<div>
+<div class="flex items-center gap-2">
+<span id="drawer-badge-id" class="px-2 py-0.5 rounded bg-purple-500/20 border border-purple-500/40 font-mono font-bold text-xs text-purple-300">S1-E01</span>
+<span id="drawer-badge-date" class="text-xs text-sky-400">Ven. 27 Nov 2026</span>
+</div>
+<h2 class="text-base font-bold text-white mt-1">Fiche CRM</h2>
+</div>
+<button id="close-crm-drawer" class="px-3 py-2 rounded-xl bg-pinch-800 hover:bg-slate-700 text-xs font-bold">Fermer</button>
+</div>
+<div class="p-5 overflow-y-auto flex-1 space-y-3 text-xs">
+<input type="hidden" id="drawer-ep-uid" />
+<div class="grid grid-cols-2 gap-3">
+<div><label class="block text-slate-400 font-semibold mb-1">Code ID</label><input type="text" id="drawer-code" class="w-full bg-pinch-950 border border-slate-700 rounded-xl px-3 py-2 text-white font-mono" /></div>
+<div><label class="block text-slate-400 font-semibold mb-1">Date</label><input type="date" id="drawer-date" class="w-full bg-pinch-950 border border-slate-700 rounded-xl px-3 py-2 text-sky-300 font-mono" /></div>
+</div>
+<div class="grid grid-cols-2 gap-3">
+<div><label class="block text-slate-400 font-semibold mb-1">Genre</label><select id="drawer-style" class="w-full bg-pinch-950 border border-slate-700 rounded-xl px-3 py-2 text-white"></select></div>
+<div><label class="block text-slate-400 font-semibold mb-1">Statut</label><select id="drawer-status" class="w-full bg-pinch-950 border border-slate-700 rounded-xl px-3 py-2 text-white">
+<option>À programmer</option><option>Contact artiste envoyé</option><option>Confirmé</option><option>Enregistré / Prêt</option><option>Diffusé</option>
+</select></div>
+</div>
+<div><label class="block text-slate-400 font-semibold mb-1">Artiste Principal</label><input type="text" id="drawer-artist-main" class="w-full bg-pinch-950 border border-slate-700 rounded-xl px-3 py-2 text-white" /></div>
+<div class="grid grid-cols-2 gap-3">
+<div><label class="block text-slate-400 font-semibold mb-1">Téléphone</label><input type="text" id="drawer-contact-phone" class="w-full bg-pinch-950 border border-slate-700 rounded-xl px-3 py-2 text-slate-200" /></div>
+<div><label class="block text-slate-400 font-semibold mb-1">Instagram/Email</label><input type="text" id="drawer-contact-social" class="w-full bg-pinch-950 border border-slate-700 rounded-xl px-3 py-2 text-slate-200" /></div>
+</div>
+<div><label class="block text-slate-400 font-semibold mb-1">DJ Set</label><input type="text" id="drawer-artist-dj" class="w-full bg-pinch-950 border border-slate-700 rounded-xl px-3 py-2 text-white" /></div>
+<div><label class="block text-slate-400 font-semibold mb-1">Sponsor</label><input type="text" id="drawer-sponsor" list="sponsors-datalist" class="w-full bg-pinch-950 border border-slate-700 rounded-xl px-3 py-2 text-purple-200" /></div>
+<div><label class="block text-slate-400 font-semibold mb-1">Lien conducteur</label>
+<div class="flex gap-2">
+<input type="url" id="drawer-link" class="flex-1 bg-pinch-950 border border-slate-700 rounded-xl px-3 py-2 text-sky-300" />
+<a id="drawer-link-btn" href="#" target="_blank" class="px-3 py-2 rounded-xl bg-pinch-800 text-xs font-bold">Ouvrir</a>
+</div>
+</div>
+<div><label class="block text-slate-400 font-semibold mb-1">Notes</label><textarea id="drawer-notes" rows="4" class="w-full bg-pinch-950 border border-slate-700 rounded-xl p-3 text-white"></textarea></div>
+<div id="drawer-history-box" class="p-3 rounded-xl bg-pinch-950 border border-slate-800 text-[11px] text-slate-400">—</div>
+</div>
+<div class="p-4 border-t border-slate-800 bg-pinch-950 flex justify-end gap-2">
+<button id="cancel-crm-drawer" class="px-4 py-2 rounded-xl bg-pinch-800 text-xs font-semibold">Annuler</button>
+<button id="save-crm-drawer" class="px-5 py-2 rounded-xl bg-gradient-to-r from-purple-600 to-sky-500 text-white text-xs font-bold">Enregistrer</button>
+</div>
+</aside>
+
+<!-- DRAWER HISTORIQUE -->
+<aside id="audit-drawer" class="fixed top-0 right-0 h-full w-full max-w-md bg-pinch-900 border-l border-slate-800 z-50 transform translate-x-full transition-transform flex flex-col shadow-2xl">
+<div class="p-5 border-b border-slate-800 bg-pinch-950 flex items-center justify-between">
+<h2 class="text-base font-bold text-white">Historique</h2>
+<button id="close-audit-drawer" class="px-3 py-2 rounded-xl bg-pinch-800 text-xs font-bold">Fermer</button>
+</div>
+<div id="audit-list" class="p-4 overflow-y-auto flex-1 space-y-2 text-xs"></div>
+</aside>
+
+<script>
+const EXCEL_12_GENRES = ["Rap / Urban Pop","Dancehall / Afro","RnB / Urban Pop","Rap Local & Fr","Dancehall / Ragga","Urban Pop / Hits","RnB / Soul Urbaine","Rap / Trap","Dancehall / Shatta","Urban Pop / RnB","Rap / Freestyle","Spéciale Mix / Best-Of"];
+const PRODUCTION_STATUSES = ["À programmer","Contact artiste envoyé","Confirmé","Enregistré / Prêt","Diffusé"];
+const STORAGE_KEY = "pinch_crm_editor_v2";
+const BUDGET_TEMPLATE = [{ cat: "1. Lancement", name: "Habillage sonore" },{ cat: "1. Lancement", name: "Identité visuelle" },{ cat: "1. Lancement", name: "Production pilote" },{ cat: "1. Lancement", name: "Frais commerciaux" },{ cat: "2. Hebdo", name: "Animateur(s)" },{ cat: "2. Hebdo", name: "DJ résident" },{ cat: "2. Hebdo", name: "Cadreur" },{ cat: "2. Hebdo", name: "Monteur vidéo" },{ cat: "2. Hebdo", name: "Community management" },{ cat: "2. Hebdo", name: "Data mobile" },{ cat: "2. Hebdo", name: "Dotations" },{ cat: "3. Événementiel", name: "Location lieu" },{ cat: "3. Événementiel", name: "Sonorisation" },{ cat: "3. Événementiel", name: "Cachets artistes" },{ cat: "3. Événementiel", name: "Supports visuels" },{ cat: "3. Événementiel", name: "Sécurité" },{ cat: "3. Événementiel", name: "Captation photo" }];
+
+let state = {
+cycles: [], activeCycleId: "", episodes: [], genres: [...EXCEL_12_GENRES], sponsors: ["Sponsor Principal"], auditLogs: [],
+budgetData: { params: { nbEmissions: 12, nbEvents: 1, imprevus: 10, commission: 25 }, costs: BUDGET_TEMPLATE.map(item => ({...item, fixe: 0, unitHebdo: 0, unitEvent: 0})), revenues: { vente1: 0, nb1: 1, vente2: 0, nb2: 0, vente3: 0, nb3: 0, vente4: 0, nb4: 0 } }
+};
+
+function addDaysISO(iso,days){const[y,m,d]=iso.split("-").map(Number);const dt=new Date(Date.UTC(y,m-1,d));dt.setUTCDate(dt.getUTCDate()+days);return dt.toISOString().split("T")[0];}
+function formatFrenchShortDate(iso){if(!iso)return"";const[y,m,d]=iso.split("-").map(Number);const dt=new Date(Date.UTC(y,m-1,d));const ds=["Dim.","Lun.","Mar.","Mer.","Jeu.","Ven.","Sam."];const ms=["Jan","Fév","Mar","Avr","Mai","Juin","Juil","Aoû","Sep","Oct","Nov","Déc"];return `${ds[dt.getUTCDay()]} ${String(d).padStart(2,"0")} ${ms[m-1]} ${y}`;}
+function formatTimeHHMM(ts){if(!ts)return"—";return new Date(ts).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"});}
+function buildCodeId(sn,i){const m=String(sn).match(/(\d+)/);return`${m?"S"+m[1]:"S1"}-E${String(i).padStart(2,"0")}`;}
+function formatMGA(val){return Number(val||0).toLocaleString('fr-FR') + " Ar";}
+function escapeHTML(v){if(v==null)return"";return String(v).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#039;");}
+
+function showToast(msg,variant="info"){
+const c=document.getElementById("toast-container");const el=document.createElement("div");
+const colors={success:"bg-emerald-950 border-emerald-500 text-emerald-200",info:"bg-pinch-900 border-sky-500 text-sky-100",warn:"bg-amber-950 border-amber-500 text-amber-200",error:"bg-rose-950 border-rose-500 text-rose-200"};
+el.className=`pointer-events-auto px-4 py-2.5 rounded-xl border shadow-2xl text-xs font-medium ${colors[variant]||colors.info}`;
+el.textContent=msg;c.appendChild(el);setTimeout(()=>el.remove(),3000);
+}
+
+function saveLocalState(){
+try{
+localStorage.setItem(STORAGE_KEY,JSON.stringify(state));
+const el = document.getElementById("save-indicator");
+el.textContent = `Enregistré (${formatTimeHHMM(Date.now())})`;
+el.classList.add("text-emerald-400"); el.classList.remove("text-slate-400");
+setTimeout(() => { el.textContent = "Prêt • Enregistré ✓"; el.classList.remove("text-emerald-400"); el.classList.add("text-slate-400"); }, 2000);
+}catch(e){
+// On ne fait rien si le stockage est bloqué (ex: aperçu),
+// cela évite le message d'erreur rouge.
+console.warn("Sauvegarde locale indisponible dans cet environnement.");
+}
+}
+
+function loadLocalState(){
+try{
+const raw=localStorage.getItem(STORAGE_KEY); if(!raw)return false;
+const parsed=JSON.parse(raw); if(!parsed.cycles)return false;
+state = parsed;
+if(!state.budgetData) state.budgetData = { params: { nbEmissions: 12, nbEvents: 1, imprevus: 10, commission: 25 }, costs: BUDGET_TEMPLATE.map(item => ({...item, fixe: 0, unitHebdo: 0, unitEvent: 0})), revenues: { vente1: 0, nb1: 1, vente2: 0, nb2: 0, vente3: 0, nb3: 0, vente4: 0, nb4: 0 } };
+return true;
+}catch(e){return false;}
+}
+
+function createDefaultCycleData() {
+const cycle = { id: "cycle-s1", seasonName: "Saison 1", startDate: "2026-11-27", startTime: "17:30", endTime: "19:00", dayOfWeek: 5 };
+const episodes = EXCEL_12_GENRES.map((genre, idx) => ({
+uid: `cycle-s1-e${idx+1}`, cycleId: "cycle-s1", order: idx+1, codeId: `S1-E${String(idx+1).padStart(2,'0')}`,
+date: addDaysISO("2026-11-27", idx*7), startTime: "17:30", endTime: "19:00", style: genre,
+artistMain: "", contactPhone: "", contactSocial: "", artistSecondary: "", sponsor: "", status: "À programmer", conductorLink: "", notes: "", updatedAt: Date.now()
+}));
+return { cycle, episodes };
+}
+
+function getActiveCycleEpisodes(){ return state.episodes.filter(e => e.cycleId === state.activeCycleId).sort((a,b) => a.order - b.order); }
+
+function renderEverything(){
+renderCycleBar(); renderDropdowns(); renderSheets(); renderKanban(); renderStats(); renderBudget(); updateGauge(); renderAuditLog();
+document.querySelectorAll('.nav-tab').forEach(btn => {
+btn.onclick = () => {
+document.querySelectorAll('.nav-tab').forEach(b => { b.classList.remove('bg-gradient-to-r', 'from-purple-600', 'to-sky-500', 'text-white', 'shadow-md', 'font-bold'); b.classList.add('text-slate-400', 'hover:text-white', 'font-semibold'); });
+btn.classList.add('bg-gradient-to-r', 'from-purple-600', 'to-sky-500', 'text-white', 'shadow-md', 'font-bold'); btn.classList.remove('text-slate-400', 'hover:text-white', 'font-semibold');
+['sheets','kanban','stats','budget'].forEach(p => { document.getElementById(`panel-${p}`).classList.toggle('hidden', p !== btn.dataset.tab); });
+};
+});
+}
+
+function renderCycleBar(){
+const sel = document.getElementById('cycle-selector');
+sel.innerHTML = state.cycles.map(c => `<option value="${c.id}" ${c.id === state.activeCycleId ? 'selected' : ''}>${c.seasonName}</option>`).join('');
+const active = state.cycles.find(c => c.id === state.activeCycleId);
+if(active){
+document.getElementById('ctrl-season-name').value = active.seasonName;
+document.getElementById('ctrl-start-date').value = active.startDate;
+if(active.dayOfWeek !== undefined) document.getElementById('ctrl-day-of-week').value = active.dayOfWeek;
+}
+}
+function renderDropdowns(){
+const fg = document.getElementById('filter-genre');
+fg.innerHTML = `<option value="ALL">Tous styles</option>` + state.genres.map(g => `<option value="${g}">${g}</option>`).join('');
+}
+function updateGauge(){
+const eps = getActiveCycleEpisodes(); const total = eps.length || 12; const prog = eps.filter(e => e.status !== "À programmer").length;
+const pct = Math.round((prog/total)*100);
+document.getElementById('top-kpi-pct').textContent = `${pct}%`;
+document.getElementById('top-kpi-bar').style.width = `${pct}%`;
+}
+function renderSheets(){
+const tbody = document.getElementById('sheets-tbody');
+let eps = getActiveCycleEpisodes();
+const search = document.getElementById('filter-search').value.toLowerCase();
+const status = document.getElementById('filter-status').value;
+const genre = document.getElementById('filter-genre').value;
+if(search) eps = eps.filter(e => (e.artistMain||"").toLowerCase().includes(search) || (e.notes||"").toLowerCase().includes(search) || (e.sponsor||"").toLowerCase().includes(search));
+if(status !== "ALL") eps = eps.filter(e => e.status === status);
+if(genre !== "ALL") eps = eps.filter(e => e.style === genre);
+if(eps.length === 0) { tbody.innerHTML = `<tr><td colspan="10" class="text-center py-10 text-slate-500">Aucune émission trouvée.</td></tr>`; return; }
+tbody.innerHTML = eps.map(ep => `
+<tr class="hover:bg-pinch-850/75 transition-colors">
+<td class="py-2 px-3 font-mono font-bold text-purple-300 whitespace-nowrap"><span class="px-2 py-1 rounded-md bg-purple-500/10 border border-purple-500/25">${ep.codeId}</span></td>
+<td class="py-2 px-3 whitespace-nowrap"><div class="flex flex-col"><span class="font-semibold text-white">${formatFrenchShortDate(ep.date)}</span><span class="text-[11px] font-mono text-sky-400">${ep.startTime} – ${ep.endTime}</span></div></td>
+<td class="py-2 px-3"><select class="sheet-cell w-full rounded-lg px-2 py-1.5 text-slate-100 font-medium cursor-pointer" onchange="updateEp('${ep.uid}','style',this.value)">${state.genres.map(g => `<option value="${g}" ${g===ep.style?'selected':''}>${g}</option>`).join('')}</select></td>
+<td class="py-2 px-3"><input type="text" class="sheet-cell w-full rounded-lg px-2 py-1.5 text-white font-semibold placeholder-slate-600" value="${escapeHTML(ep.artistMain)}" placeholder="+ Artiste..." onchange="updateEp('${ep.uid}','artistMain',this.value)"></td>
+<td class="py-2 px-3"><input type="text" class="sheet-cell w-full rounded-lg px-2 py-1.5 text-slate-200 placeholder-slate-600" value="${escapeHTML(ep.artistSecondary)}" placeholder="+ DJ..." onchange="updateEp('${ep.uid}','artistSecondary',this.value)"></td>
+<td class="py-2 px-3"><input type="text" class="sheet-cell w-full rounded-lg px-2 py-1.5 text-purple-200 placeholder-slate-600" value="${escapeHTML(ep.sponsor)}" placeholder="+ Sponsor..." onchange="updateEp('${ep.uid}','sponsor',this.value)"></td>
+<td class="py-2 px-3"><div class="relative flex items-center"><select class="w-full rounded-xl border text-xs font-semibold cursor-pointer focus:outline-none px-2 py-1.5 ${ep.status === 'Diffusé' ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40' : ep.status === 'Enregistré / Prêt' ? 'bg-purple-500/15 text-purple-300 border-purple-500/40' : ep.status === 'Confirmé' ? 'bg-sky-500/15 text-sky-300 border-sky-500/40' : ep.status === 'Contact artiste envoyé' ? 'bg-amber-500/15 text-amber-300 border-amber-500/40' : 'bg-slate-800 text-slate-300 border-slate-600'}" onchange="updateEp('${ep.uid}','status',this.value)">${PRODUCTION_STATUSES.map(s => `<option value="${s}" ${s===ep.status?'selected':''}>${s}</option>`).join('')}</select></div></td>
+<td class="py-2 px-3"><input type="url" class="sheet-cell w-full rounded-lg px-2 py-1.5 text-sky-300 text-[11px] placeholder-slate-600" value="${escapeHTML(ep.conductorLink)}" placeholder="https://..." onchange="updateEp('${ep.uid}','conductorLink',this.value)"></td>
+<td class="py-2 px-3"><input type="text" class="sheet-cell w-full rounded-lg px-2 py-1.5 text-slate-300 placeholder-slate-600" value="${escapeHTML(ep.notes)}" placeholder="Notes..." onchange="updateEp('${ep.uid}','notes',this.value)"></td>
+<td class="py-2 px-3 text-center">
+<button class="px-2 py-1 rounded-lg bg-pinch-800 hover:bg-sky-500 hover:text-pinch-950 text-slate-300 text-[10px] font-bold mr-1" onclick="openEpisodeCRMDrawer('${ep.uid}')">Fiche</button>
+<button class="px-2 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 text-[10px] font-bold" onclick="deleteEpisode('${ep.uid}')">🗑️</button>
+</td>
+</tr>
+`).join('');
+}
+function renderKanban(){
+document.getElementById('kanban-grid').innerHTML = PRODUCTION_STATUSES.map(s => `
+<div class="bg-pinch-900 border border-slate-800 rounded-2xl p-3 flex flex-col min-h-[400px]">
+<div class="flex items-center justify-between pb-3 mb-3 border-b border-slate-800">
+<h3 class="text-xs font-bold text-white">${s}</h3>
+<span class="px-2 py-0.5 rounded-full text-[11px] font-mono font-bold border bg-pinch-800">${getActiveCycleEpisodes().filter(e => e.status === s).length}</span>
+</div>
+<div class="space-y-2 flex-1">${getActiveCycleEpisodes().filter(e => e.status === s).map(ep => `<div class="bg-pinch-950 hover:bg-pinch-850 border border-slate-800 rounded-xl p-3 cursor-pointer shadow-md transition" onclick="openEpisodeCRMDrawer('${ep.uid}')"><div class="flex items-center justify-between mb-2"><span class="px-2 py-0.5 rounded bg-purple-500/15 border border-purple-500/30 font-mono font-bold text-[11px] text-purple-300">${ep.codeId}</span><span class="text-[11px] text-sky-400">${formatFrenchShortDate(ep.date)}</span></div><div class="text-sm font-bold text-white">${escapeHTML(ep.artistMain) || '<span class="text-slate-600 italic text-xs">Artiste à définir</span>'}</div></div>`).join('') || '<div class="h-24 border border-dashed border-slate-800 rounded-xl flex items-center justify-center text-[11px] text-slate-600">Déposer ici</div>'}</div>
+</div>
+`).join('');
+}
+function renderStats(){
+const eps = getActiveCycleEpisodes();
+document.getElementById('stats-kpi-cards').innerHTML = `
+<div class="bg-pinch-900 border border-slate-800 rounded-2xl p-4"><div class="text-xs text-slate-400 font-medium">Taux de Programmation</div><div class="text-2xl font-extrabold text-white font-mono mt-1">${Math.round((eps.filter(e=>e.status!=='À programmer').length/(eps.length||1))*100)}%</div></div>
+<div class="bg-pinch-900 border border-slate-800 rounded-2xl p-4"><div class="text-xs text-slate-400 font-medium">Artistes Programmés</div><div class="text-2xl font-extrabold text-sky-400 font-mono mt-1">${eps.filter(e=>e.artistMain).length} / ${eps.length}</div></div>
+<div class="bg-pinch-900 border border-slate-800 rounded-2xl p-4"><div class="text-xs text-slate-400 font-medium">Sponsors Placés</div><div class="text-2xl font-extrabold text-purple-400 font-mono mt-1">${eps.filter(e=>e.sponsor).length} / ${eps.length}</div></div>
+<div class="bg-pinch-900 border border-slate-800 rounded-2xl p-4"><div class="text-xs text-slate-400 font-medium">Prêtes / Diffusées</div><div class="text-2xl font-extrabold text-emerald-400 font-mono mt-1">${eps.filter(e=>['Enregistré / Prêt','Diffusé'].includes(e.status)).length} / ${eps.length}</div></div>
+`;
+document.getElementById('stats-genre-bars').innerHTML = state.genres.map(g => { const count = eps.filter(e => e.style === g).length; return `<div class="p-3 rounded-xl bg-pinch-950 border border-slate-800 space-y-1.5"><div class="flex items-center justify-between text-xs"><span class="font-semibold text-slate-200 truncate pr-2">${g}</span><span class="font-mono font-bold ${count>0?'text-sky-400':'text-slate-600'}">${count}</span></div></div>`; }).join('');
+
+document.getElementById('manage-genres-tags').innerHTML = state.genres.map((g,idx) => `
+<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-pinch-950 border border-slate-800 text-[11px] text-slate-200">
+<span>${escapeHTML(g)}</span>
+${state.genres.length>1?`<button data-remove-genre="${idx}" class="text-slate-500 hover:text-rose-400">×</button>`:''}
+</span>
+`).join("");
+document.getElementById('manage-sponsors-tags').innerHTML = state.sponsors.map((s,idx) => `
+<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-purple-500/10 border border-purple-500/25 text-[11px] text-purple-200">
+<span>${escapeHTML(s)}</span>
+<button data-remove-sponsor="${idx}" class="text-purple-400 hover:text-rose-400">×</button>
+</span>
+`).join("");
+}
+function renderBudget(){
+const tbody = document.getElementById('budget-costs-tbody');
+tbody.innerHTML = state.budgetData.costs.map((c, i) => `
+<tr>
+<td class="py-1 px-2 text-slate-300 text-[11px]"><div class="font-bold text-white">${c.name}</div><div class="text-[9px] text-slate-500 uppercase">${c.cat}</div></td>
+<td class="py-1 px-1"><input type="number" class="budget-input" value="${c.fixe}" onchange="updateCost(${i},'fixe',this.value)"></td>
+<td class="py-1 px-1"><input type="number" class="budget-input" value="${c.unitHebdo}" onchange="updateCost(${i},'unitHebdo',this.value)"></td>
+<td class="py-1 px-1"><input type="number" class="budget-input" value="${c.unitEvent}" onchange="updateCost(${i},'unitEvent',this.value)"></td>
+<td class="py-1 px-2 text-right font-mono text-sky-300 text-[11px] font-bold total-cell-${i}">0</td>
+</tr>
+`).join('');
+document.getElementById('bud-vente-1').value = state.budgetData.revenues.vente1; document.getElementById('bud-nb-1').value = state.budgetData.revenues.nb1;
+document.getElementById('bud-vente-2').value = state.budgetData.revenues.vente2; document.getElementById('bud-nb-2').value = state.budgetData.revenues.nb2;
+document.getElementById('bud-vente-3').value = state.budgetData.revenues.vente3; document.getElementById('bud-nb-3').value = state.budgetData.revenues.nb3;
+document.getElementById('bud-vente-4').value = state.budgetData.revenues.vente4; document.getElementById('bud-nb-4').value = state.budgetData.revenues.nb4;
+calculateBudget();
+}
+function updateCost(i, f, v){ state.budgetData.costs[i][f] = Number(v)||0; saveLocalState(); calculateBudget(); }
+function updateEp(uid, field, val){ const ep = state.episodes.find(e => e.uid === uid); if(ep){ ep[field] = val; saveLocalState(); renderSheets(); renderKanban(); renderStats(); updateGauge(); } }
+function calculateBudget(){
+const p = state.budgetData.params; let subFixe=0, subUnitHebdo=0, subUnitEvent=0, subTotal = 0;
+state.budgetData.costs.forEach((c, i) => { const tot = c.fixe + (c.unitHebdo * p.nbEmissions) + (c.unitEvent * p.nbEvents); subFixe += c.fixe; subUnitHebdo += c.unitHebdo; subUnitEvent += c.unitEvent; subTotal += tot; const cell = document.querySelector(`.total-cell-${i}`); if(cell) cell.textContent = tot.toLocaleString('fr-FR'); });
+const provision = subTotal * (p.imprevus/100); const grandTotal = subTotal + provision;
+document.getElementById('bud-sub-fixe').textContent = subFixe.toLocaleString('fr-FR'); document.getElementById('bud-sub-unit-hebdo').textContent = subUnitHebdo.toLocaleString('fr-FR'); document.getElementById('bud-sub-unit-event').textContent = subUnitEvent.toLocaleString('fr-FR'); document.getElementById('bud-sub-total').textContent = subTotal.toLocaleString('fr-FR'); document.getElementById('bud-provision').textContent = provision.toLocaleString('fr-FR'); document.getElementById('bud-grand-total').textContent = grandTotal.toLocaleString('fr-FR');
+const pointMort = p.commission < 100 ? grandTotal / (1 - (p.commission / 100)) : 0;
+document.getElementById('bud-point-mort').textContent = formatMGA(pointMort); document.getElementById('bud-cout-revient').textContent = formatMGA(p.nbEmissions > 0 ? grandTotal / p.nbEmissions : 0); document.getElementById('bud-conseil-1').textContent = pointMort.toLocaleString('fr-FR'); document.getElementById('bud-conseil-2').textContent = (pointMort * 0.45).toLocaleString('fr-FR'); document.getElementById('bud-conseil-3').textContent = (pointMort * 0.2).toLocaleString('fr-FR');
+const r = state.budgetData.revenues;
+r.vente1 = Number(document.getElementById('bud-vente-1').value)||0; r.nb1 = Number(document.getElementById('bud-nb-1').value)||0; r.vente2 = Number(document.getElementById('bud-vente-2').value)||0; r.nb2 = Number(document.getElementById('bud-nb-2').value)||0; r.vente3 = Number(document.getElementById('bud-vente-3').value)||0; r.nb3 = Number(document.getElementById('bud-nb-3').value)||0; r.vente4 = Number(document.getElementById('bud-vente-4').value)||0; r.nb4 = Number(document.getElementById('bud-nb-4').value)||0;
+const rec1 = r.vente1*r.nb1, rec2 = r.vente2*r.nb2, rec3 = r.vente3*r.nb3, rec4 = r.vente4*r.nb4;
+document.getElementById('bud-recette-1').textContent = rec1.toLocaleString('fr-FR'); document.getElementById('bud-recette-2').textContent = rec2.toLocaleString('fr-FR'); document.getElementById('bud-recette-3').textContent = rec3.toLocaleString('fr-FR'); document.getElementById('bud-recette-4').textContent = rec4.toLocaleString('fr-FR');
+const caBrut = rec1+rec2+rec3+rec4; const caRdj = (rec1+rec2+rec3) * (p.commission/100); const revenuNet = caBrut - caRdj; const resultatNet = revenuNet - grandTotal;
+document.getElementById('bud-ca-brut').textContent = caBrut.toLocaleString('fr-FR'); document.getElementById('bud-ca-rdj').textContent = caRdj.toLocaleString('fr-FR'); document.getElementById('bud-part-rdj').textContent = caRdj.toLocaleString('fr-FR') + " Ar"; document.getElementById('bud-revenu-net').textContent = revenuNet.toLocaleString('fr-FR');
+const resEl = document.getElementById('bud-resultat-net'); resEl.textContent = resultatNet.toLocaleString('fr-FR') + " Ar"; resEl.className = resultatNet >= 0 ? "py-3 px-2 text-right font-mono text-sm text-emerald-400" : "py-3 px-2 text-right font-mono text-sm text-rose-400";
+}
+
+function renderAuditLog(){
+const list = document.getElementById("audit-list");
+if(!state.auditLogs || !state.auditLogs.length){ list.innerHTML = `<div class="text-center text-slate-500 py-10">Aucune modification.</div>`; return; }
+list.innerHTML = state.auditLogs.map(item => `
+<div class="p-3 rounded-xl bg-pinch-950 border border-slate-800 space-y-1">
+<div class="flex items-center justify-between">
+<span class="font-bold text-purple-400">Modification</span>
+<span class="text-[10px] font-mono text-slate-500">${formatTimeHHMM(item.timestamp)}</span>
+</div>
+<div class="text-slate-300">${escapeHTML(item.message)}</div>
+</div>
+`).join("");
+}
+
+// --- FICHE CRM DRAWER ---
+window.openEpisodeCRMDrawer = (uid) => {
+const ep = state.episodes.find(e => e.uid === uid); if(!ep) return;
+document.getElementById("drawer-ep-uid").value = ep.uid;
+document.getElementById("drawer-badge-id").textContent = ep.codeId;
+document.getElementById("drawer-badge-date").textContent = `${formatFrenchShortDate(ep.date)} • ${ep.startTime}-${ep.endTime}`;
+document.getElementById("drawer-code").value = ep.codeId;
+document.getElementById("drawer-date").value = ep.date;
+document.getElementById("drawer-style").innerHTML = state.genres.map(g => `<option value="${g}" ${g===ep.style?'selected':''}>${g}</option>`).join('');
+document.getElementById("drawer-status").value = ep.status;
+document.getElementById("drawer-artist-main").value = ep.artistMain || "";
+document.getElementById("drawer-contact-phone").value = ep.contactPhone || "";
+document.getElementById("drawer-contact-social").value = ep.contactSocial || "";
+document.getElementById("drawer-artist-dj").value = ep.artistSecondary || "";
+document.getElementById("drawer-sponsor").value = ep.sponsor || "";
+document.getElementById("drawer-link").value = ep.conductorLink || "";
+document.getElementById("drawer-link-btn").href = ep.conductorLink || "#";
+document.getElementById("drawer-notes").value = ep.notes || "";
+document.getElementById("drawer-history-box").textContent = `Modifié le ${formatTimeHHMM(ep.updatedAt)}`;
+document.getElementById("drawer-backdrop").classList.remove("hidden");
+document.getElementById("crm-drawer").classList.remove("translate-x-full");
+};
+window.closeAllDrawers = () => {
+document.getElementById("drawer-backdrop").classList.add("hidden");
+document.getElementById("crm-drawer").classList.add("translate-x-full");
+document.getElementById("audit-drawer").classList.add("translate-x-full");
+};
+document.getElementById("close-crm-drawer").onclick = closeAllDrawers;
+document.getElementById("cancel-crm-drawer").onclick = closeAllDrawers;
+document.getElementById("drawer-backdrop").onclick = closeAllDrawers;
+document.getElementById("save-crm-drawer").onclick = () => {
+const uid = document.getElementById("drawer-ep-uid").value;
+const ep = state.episodes.find(e => e.uid === uid);
+if(ep) {
+ep.codeId = document.getElementById("drawer-code").value.trim();
+ep.date = document.getElementById("drawer-date").value;
+ep.style = document.getElementById("drawer-style").value;
+ep.status = document.getElementById("drawer-status").value;
+ep.artistMain = document.getElementById("drawer-artist-main").value;
+ep.contactPhone = document.getElementById("drawer-contact-phone").value;
+ep.contactSocial = document.getElementById("drawer-contact-social").value;
+ep.artistSecondary = document.getElementById("drawer-artist-dj").value;
+ep.sponsor = document.getElementById("drawer-sponsor").value;
+ep.conductorLink = document.getElementById("drawer-link").value;
+ep.notes = document.getElementById("drawer-notes").value;
+ep.updatedAt = Date.now();
+saveLocalState(); renderEverything(); closeAllDrawers(); showToast("Fiche CRM enregistrée", "success");
+}
+};
+
+// --- HISTORIQUE DRAWER ---
+document.getElementById("open-audit-btn").onclick = () => {
+document.getElementById("drawer-backdrop").classList.remove("hidden");
+document.getElementById("audit-drawer").classList.remove("translate-x-full");
+};
+document.getElementById("close-audit-drawer").onclick = closeAllDrawers;
+
+// --- LOGIQUE METIER (IMPORT, JSON, PDF) ---
+document.getElementById('import-erp-budget-btn').addEventListener('click', () => {
+try {
+const raw = localStorage.getItem('pinch_bridge_event_costs');
+if(!raw) return showToast("Aucune donnée ERP.", "warn");
+const data = JSON.parse(raw); let count = 0;
+state.budgetData.costs.forEach(c => { const match = data.depenses.find(d => d.label === c.name); if(match && match.montant > 0) { c.unitEvent = match.montant; count++; } });
+saveLocalState(); renderBudget(); showToast(`${count} lignes importées depuis "${data.eventName}"`, "success");
+} catch(e) { showToast("Erreur de lecture", "error"); }
+});
+
+document.getElementById('save-json-btn').onclick = document.getElementById('save-json-btn-2').onclick = () => {
+const payload = { ...state, _app:"CRM_SIMPLE" };
+const blob = new Blob([JSON.stringify(payload, null, 2)], {type:"application/json"});
+const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `CRM_SIMPLE_Backup.json`; a.click(); showToast("Sauvegarde JSON téléchargée", "success");
+};
+document.getElementById('load-json-btn').onclick = document.getElementById('load-json-btn-2').onclick = () => document.getElementById('json-file-input').click();
+document.getElementById('json-file-input').onchange = (e) => {
+const file = e.target.files[0]; if(!file) return;
+const reader = new FileReader();
+reader.onload = (ev) => { try { const parsed = JSON.parse(ev.target.result); if(parsed.cycles) { state = parsed; saveLocalState(); renderEverything(); showToast("Sauvegarde restaurée", "success"); } } catch(err) { showToast("Fichier invalide", "error"); } };
+reader.readAsText(file); e.target.value = "";
+};
+
+document.getElementById('filter-search').oninput = renderSheets;
+document.getElementById('filter-status').onchange = renderSheets;
+document.getElementById('filter-genre').onchange = renderSheets;
+
+document.getElementById('quick-export-btn').onclick = () => {
+const eps = getActiveCycleEpisodes();
+const headers = ["ID","Date","Style","Artiste","DJ","Sponsor","Statut","Lien","Notes"];
+const lines = eps.map(e => [e.codeId, e.date, e.style, e.artistMain, e.artistSecondary, e.sponsor, e.status, e.conductorLink, e.notes].map(v => `"${String(v||'').replace(/"/g,'""')}"`).join(";"));
+const csv = "\uFEFF" + [headers.join(";"), ...lines].join("\n");
+const blob = new Blob([csv], {type:"text/csv;charset=utf-8;"}); const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `CRM_Simple_Programme.csv`; a.click(); showToast("CSV exporté", "success");
+};
+
+document.getElementById('generate-pdf-btn').onclick = () => {
+if(!window.jspdf || !window.jspdf.jsPDF) return showToast("Librairie PDF non chargée", "error");
+const { jsPDF } = window.jspdf; const doc = new jsPDF(); const eps = getActiveCycleEpisodes(); const cycle = state.cycles.find(c => c.id === state.activeCycleId);
+doc.setFillColor(7,8,14); doc.rect(0,0,210,30,'F'); doc.setTextColor(255,255,255); doc.setFontSize(20); doc.text("CRM SIMPLE", 15, 15); doc.setTextColor(139,92,246); doc.setFontSize(12); doc.text(`Programme - ${cycle ? cycle.seasonName : 'Saison 1'}`, 15, 23);
+let y = 40; eps.forEach(ep => { if(y > 270) { doc.addPage(); y = 20; } doc.setFillColor(245,245,245); doc.rect(10, y, 190, 18, 'F'); doc.setTextColor(139,92,246); doc.setFontSize(10); doc.text(ep.codeId, 15, y + 6); doc.setTextColor(0,0,0); doc.setFontSize(12); doc.text(ep.artistMain || "Artiste à confirmer", 15, y + 13); doc.setTextColor(100,100,100); doc.setFontSize(9); doc.text(formatFrenchShortDate(ep.date), 150, y + 6); doc.text(ep.status, 150, y + 13); y += 22; });
+doc.save("CRM_Simple_Programme.pdf"); showToast("PDF généré avec succès", "success");
+};
+
+document.getElementById('add-episode-btn').onclick = () => {
+const eps = getActiveCycleEpisodes();
+if(eps.length >= 13) return showToast("Limite de 13 émissions atteinte.", "warn");
+const cycle = state.cycles.find(c => c.id === state.activeCycleId);
+const last = eps[eps.length-1];
+const newOrder = eps.length + 1;
+state.episodes.push({
+uid: `${cycle.id}-e${Date.now()}`, cycleId: cycle.id, order: newOrder, codeId: buildCodeId(cycle.seasonName, newOrder),
+date: last ? addDaysISO(last.date, 7) : cycle.startDate, startTime: cycle.startTime, endTime: cycle.endTime, style: state.genres[0],
+artistMain: "", contactPhone: "", contactSocial: "", artistSecondary: "", sponsor: "", status: "À programmer", conductorLink: "", notes: "", updatedAt: Date.now()
+});
+saveLocalState(); renderEverything(); showToast("Émission ajoutée", "success");
+};
+
+window.deleteEpisode = (uid) => {
+if(!confirm("Supprimer cette émission ?")) return;
+state.episodes = state.episodes.filter(e => e.uid !== uid);
+const cycle = state.cycles.find(c => c.id === state.activeCycleId);
+getActiveCycleEpisodes().forEach((ep, idx) => { ep.order = idx + 1; ep.codeId = buildCodeId(cycle.seasonName, idx + 1); });
+saveLocalState(); renderEverything(); showToast("Émission supprimée", "success");
+};
+
+document.getElementById('apply-schedule-btn').onclick = () => {
+const cycle = state.cycles.find(c => c.id === state.activeCycleId); if(!cycle) return;
+const day = Number(document.getElementById('ctrl-day-of-week').value); const startDate = document.getElementById('ctrl-start-date').value; const start = document.getElementById('ctrl-start-time').value; const end = document.getElementById('ctrl-end-time').value;
+cycle.dayOfWeek = day; cycle.startDate = startDate; cycle.startTime = start; cycle.endTime = end;
+let d = new Date(startDate); while(d.getDay() !== day) { d.setDate(d.getDate() + 1); }
+const firstDate = d.toISOString().split('T')[0];
+getActiveCycleEpisodes().forEach((ep, idx) => { ep.date = addDaysISO(firstDate, idx * 7); ep.startTime = start; ep.endTime = end; ep.updatedAt = Date.now(); });
+saveLocalState(); renderEverything(); showToast("Calendrier mis à jour", "success");
+};
+
+document.getElementById('new-cycle-btn').onclick = () => {
+const nextIdx = state.cycles.length + 1; const newCycleId = `cycle-${Date.now()}`; const seasonName = `Saison ${nextIdx}`; const startDate = "2027-02-19"; const day = Number(document.getElementById('ctrl-day-of-week').value);
+let d = new Date(startDate); while(d.getDay() !== day) { d.setDate(d.getDate() + 1); }
+const firstDate = d.toISOString().split('T')[0];
+const { cycle, episodes } = createDefaultCycleData();
+cycle.id = newCycleId; cycle.seasonName = seasonName; cycle.startDate = firstDate; cycle.dayOfWeek = day;
+episodes.forEach((ep, idx) => { ep.uid = `${newCycleId}-e${idx+1}`; ep.cycleId = newCycleId; ep.codeId = buildCodeId(seasonName, idx+1); ep.date = addDaysISO(firstDate, idx * 7); });
+state.cycles.push(cycle); state.episodes.push(...episodes); state.activeCycleId = cycle.id;
+saveLocalState(); renderEverything(); showToast(`${seasonName} générée`, "success");
+};
+
+// GESTION DES GENRES/SPONSORS
+document.getElementById("add-genre-btn").onclick = () => {
+const inp = document.getElementById("new-genre-field"); const val = inp.value.trim();
+if(val && !state.genres.includes(val)) { state.genres.push(val); inp.value=""; saveLocalState(); renderEverything(); showToast(`Style "${val}" ajouté`, "success"); }
+};
+document.getElementById("add-sponsor-btn").onclick = () => {
+const inp = document.getElementById("new-sponsor-field"); const val = inp.value.trim();
+if(val && !state.sponsors.includes(val)) { state.sponsors.push(val); inp.value=""; saveLocalState(); renderEverything(); showToast(`Sponsor "${val}" ajouté`, "success"); }
+};
+document.body.addEventListener("click", (e) => {
+const rmGenre = e.target.closest("[data-remove-genre]"); if(rmGenre) { state.genres.splice(Number(rmGenre.dataset.removeGenre), 1); saveLocalState(); renderEverything(); return; }
+const rmSponsor = e.target.closest("[data-remove-sponsor]"); if(rmSponsor) { state.sponsors.splice(Number(rmSponsor.dataset.removeSponsor), 1); saveLocalState(); renderEverything(); }
+});
+
+window.onload = () => {
+if(!loadLocalState()) { const { cycle, episodes } = createDefaultCycleData(); state.cycles = [cycle]; state.activeCycleId = cycle.id; state.episodes = episodes; saveLocalState(); }
+renderEverything();
+};
+</script>
+</body>
+</html>
